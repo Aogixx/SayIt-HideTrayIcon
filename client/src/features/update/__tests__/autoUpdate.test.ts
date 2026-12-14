@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   install: vi.fn(),
+  download: vi.fn(),
   recorder: vi.fn(),
   check: vi.fn(),
 }))
@@ -17,6 +18,7 @@ vi.mock('@/services/store', () => ({
 vi.mock('@/services/bridge', () => ({
   verifyUpdatePackage: vi.fn().mockResolvedValue(true),
   installDownloadedUpdate: mocks.install,
+  downloadUpdate: mocks.download,
 }))
 vi.mock('@/services/runtimeConfig', () => ({
   getUpdateBaseUrl: () => 'https://updates.test',
@@ -33,6 +35,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   mocks.recorder.mockReset().mockReturnValue('idle')
   mocks.install.mockReset().mockResolvedValue(undefined)
+  mocks.download.mockReset().mockResolvedValue('C:/Temp/SayIt-0.2.8.exe')
   mocks.check.mockReset().mockResolvedValue({ hasUpdate: false, latestVersion: '0.2.1', downloadUrl: null })
 })
 afterEach(() => {
@@ -46,43 +49,30 @@ async function service() {
   return update
 }
 
-describe('installing a pending update', () => {
-  it('uses the restored package and asks the installer to reopen the app exactly once', async () => {
+// 定制版：官方安装包不含定制功能，所以发现新版只提醒，不下载、不安装。
+describe('custom build: notify only, never install official packages', () => {
+  it('discards a package left behind by the official build and never launches the installer', async () => {
     const update = await service()
-    await update.installPendingUpdate()
-    await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledExactlyOnceWith(pending.filePath, true)
-    expect(update.getAutoUpdateState().phase).toBe('installing')
-  })
-
-  it.each(['recording', 'processing'])('does not restart while %s, including from About', async (state) => {
-    const update = await service()
-    mocks.recorder.mockReturnValue(state)
+    expect(update.getAutoUpdateState().pending).toBeNull()
     await update.installPendingUpdate()
     expect(mocks.install).not.toHaveBeenCalled()
-    expect(update.getAutoUpdateState().pending).toEqual(pending)
-    expect(update.getAutoUpdateState().phase).toBe('idle')
+    const { setSetting } = await import('@/services/store')
+    expect(setSetting).toHaveBeenCalledWith('pendingUpdate', null)
   })
 
-  it('retains the package after a launch failure and allows a retry', async () => {
-    const update = await service()
-    mocks.install.mockRejectedValueOnce(new Error('Launch failed'))
-    await update.installPendingUpdate()
-    expect(update.getAutoUpdateState()).toMatchObject({
-      phase: 'idle', pending, installError: 'Error: Launch failed',
+  it('reports a new version without downloading it', async () => {
+    mocks.check.mockResolvedValue({
+      hasUpdate: true,
+      latestVersion: '0.2.8',
+      downloadUrl: 'https://updates.test/SayIt_0.2.8_x64-setup.exe',
+      sha512: null,
     })
-    await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledTimes(2)
-    expect(update.getAutoUpdateState().installError).toBeNull()
-  })
-
-  it('does not let a periodic check reset the installation lock', async () => {
     const update = await service()
-    await update.installPendingUpdate()
-    await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
-    expect(update.getAutoUpdateState().phase).toBe('installing')
-    expect(mocks.check).toHaveBeenCalledTimes(1)
-    await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledTimes(1)
+    expect(update.getAutoUpdateState()).toMatchObject({
+      phase: 'idle',
+      pending: null,
+      versionInfo: { hasUpdate: true, latestVersion: '0.2.8' },
+    })
+    expect(mocks.download).not.toHaveBeenCalled()
   })
 })

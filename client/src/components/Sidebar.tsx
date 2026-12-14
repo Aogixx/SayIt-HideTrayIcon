@@ -116,7 +116,9 @@ function FooterIcons() {
   const t = useT()
   const update = useUpdateState()
   const updateReady = hasPendingUpdate(update)
-  const nextVersion = update.pending?.version || ''
+  // 定制版不下载官方更新包，所以「作者发布了新版本」时也让「关于」亮起来，提醒用户去重新编译
+  const updateAvailable = !!update.versionInfo?.hasUpdate
+  const nextVersion = update.pending?.version || update.versionInfo?.latestVersion || ''
   const { pathname } = useLocation()
   const groupRef = useRef<HTMLDivElement>(null)
   const indicatorRef = useSlidingIndicator(groupRef, pathname, { activeSelector: '[aria-current="page"]' })
@@ -126,13 +128,18 @@ function FooterIcons() {
       <span ref={indicatorRef} aria-hidden className="sliding-indicator rounded-lg bg-sidebar-item-active" />
       {footerNavItems.map(({ to, icon, labelKey }) => {
         const highlight = updateReady && to === '/about'
+        const availableHighlight = !updateReady && updateAvailable && to === '/about'
         return (
           <IconOnlyNavItem
             key={to}
             to={to}
             icon={icon}
-            label={highlight ? t('update.aboutTooltip', { version: nextVersion }) : t(labelKey)}
-            iconClassName={highlight ? 'text-success animate-pulse' : undefined}
+            label={highlight
+              ? t('update.aboutTooltip', { version: nextVersion })
+              : availableHighlight
+                ? t('about.customUpdateTooltip', { version: nextVersion })
+                : t(labelKey)}
+            iconClassName={highlight || availableHighlight ? 'text-success animate-pulse' : undefined}
           />
         )
       })}

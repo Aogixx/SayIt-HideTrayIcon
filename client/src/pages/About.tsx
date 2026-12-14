@@ -109,6 +109,10 @@ export default function About() {
                 {ready && (
                   <p className="text-xs text-muted-foreground/60">{t('about.readyHint')}</p>
                 )}
+                {/* 定制版：只提醒不自动安装，告诉用户该怎么跟进作者的新版本 */}
+                {hasUpdate && !ready && (
+                  <p className="text-xs text-muted-foreground/60">{t('about.customBuildHint')}</p>
+                )}
                 {checkedAt && (
                   <p className="text-xs text-muted-foreground/60">{t('about.lastChecked', { time: formatTimestamp(checkedAt) })}</p>
                 )}

@@ -17,6 +17,13 @@
  *
  * 全局单例状态：关于页、左下角图标、桌面提醒都订阅同一份，共用同一把并发锁，
  * 不会出现启动自动检查与用户手动点击各下载一遍的情况。
+ *
+ * ── 定制版改动 ──
+ * 官方安装包不含本仓库的定制功能（隐藏托盘图标等），装上就会把它们冲掉。
+ * 所以定制版**只检查、只提醒**：发现新版本不再下载（runCheckAndDownload），
+ * 启动时也不恢复以前下载的包（startUpdateService），Rust 侧退出时同样不安装
+ * （system.rs 的 install_pending_update_on_exit）。跟随作者更新的方式是：
+ * 把上游新代码合并进 custom 分支后重新编译安装。
  */
 
 import { listen } from '@tauri-apps/api/event'
@@ -225,7 +232,10 @@ async function runCheckAndDownload(): Promise<void> {
     })
 
     if (!info.hasUpdate || !info.downloadUrl) return
-    await ensureDownloaded(info)
+    // 定制版：不下载、不安装官方包，只提醒（见文件头「定制版改动」）。
+    addRuntimeEvent('info', 'update', 'custom build: new version available, official package is not downloaded', {
+      version: info.latestVersion,
+    })
   })()
 
   inFlight = task
@@ -284,13 +294,10 @@ export async function startUpdateService(): Promise<void> {
       return
     }
 
-    if (current) {
-      const pending = await restorePending(current)
-      if (pending) {
-        addRuntimeEvent('info', 'update', 'reusing a package downloaded earlier', { version: pending.version })
-        setState({ pending, downloadPercent: 100 })
-      }
-    }
+    // 定制版不安装官方更新包（官方包不含托盘隐藏等定制功能，装上就把它们冲掉了）。
+    // 发现新版只记进 versionInfo：关于页显示「发现新版本」并说明需要重新编译。
+    // 已下载的待安装包也不恢复，可能是换成定制版之前留下的。
+    await clearPending()
 
     await runCheckAndDownload()
 

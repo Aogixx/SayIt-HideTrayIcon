@@ -888,6 +888,12 @@ fn same_windows_path(a: &str, b: &str) -> bool {
     !a.is_empty() && norm(a) == norm(b)
 }
 
+/// 定制版是否允许安装更新包。官方安装包不含本仓库的定制功能，所以恒为 false：
+/// 发现新版只提醒，由用户同步上游代码后重新编译。
+fn custom_updates_may_be_installed() -> bool {
+    false
+}
+
 /// 退出时的兜底安装，由 main.rs 的 RunEvent::Exit 调用。
 ///
 /// 用户没点「立即更新」就直接关掉了 SayIt —— 那就在退出路径上装掉。
@@ -909,6 +915,13 @@ pub fn install_pending_update_on_exit(app: &AppHandle) {
     // swap 而不是 load + store：退出事件理论上只来一次，但这里是唯一没有其它
     // 互斥保护的路径，用原子交换把"检查过了"和"占位"合成一步。
     if INSTALLER_SPAWNED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    // 定制版不安装官方更新包：官方包不含托盘隐藏等定制功能，装上就把它们冲掉了。
+    // 前端已经不再下载更新包；这里兜底，防止换成定制版之前残留的 pendingUpdate 被装上。
+    if !custom_updates_may_be_installed() {
+        write_log_line("[update] custom build: installing official packages is disabled, nothing to do on exit");
         return;
     }
 
