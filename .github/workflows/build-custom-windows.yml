@@ -74,9 +74,10 @@ jobs:
         env:
           VULKAN_VERSION: 1.4.363.1
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
-          curl.exe -L -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          curl.exe --fail --location --retry 3 -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed with code $LASTEXITCODE" }
+          if ((Get-Item $installer).Length -lt 100MB) { throw "Vulkan SDK installer is unexpectedly small" }
           $root = "C:\VulkanSDK\$env:VULKAN_VERSION"
           & $installer --root $root --accept-licenses --default-answer --confirm-command install
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer exited with code $LASTEXITCODE" }
