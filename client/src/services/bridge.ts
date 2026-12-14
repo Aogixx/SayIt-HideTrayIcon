@@ -360,6 +360,16 @@ export function setAutoLaunch(enable: boolean) {
   return invoke('set_auto_launch', { enable })
 }
 
+/** 显示 / 隐藏系统托盘图标，立即生效并记住（重启后仍然有效）。 */
+export function setTrayIconHidden(hidden: boolean) {
+  return invoke('set_tray_icon_hidden', { hidden })
+}
+
+/** 完全退出 SayIt（托盘图标隐藏后，设置页是唯一的退出入口）。 */
+export function quitApp() {
+  return invoke('quit_app')
+}
+
 /**
  * 拉起安装程序并退出应用。
  * relaunch=true 装完自动重开（用户主动点更新时）；退出路径上的兜底安装走 Rust 内部，

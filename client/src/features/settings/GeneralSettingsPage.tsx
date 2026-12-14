@@ -54,6 +54,7 @@ export default function GeneralSettingsPage() {
   const t = useT()
   const [languagePreference, setLanguagePreference] = useState<LanguagePreference>('auto')
   const [autoLaunch, setAutoLaunch] = useState(false)
+  const [trayIconHidden, setTrayIconHidden] = useState(false)
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [selectedMic, setSelectedMic] = useState('')
   /** 跟随系统默认时录音实际会用哪个设备（系统默认是虚拟声卡时会换掉，见 micRouting.ts） */
@@ -90,7 +91,7 @@ export default function GeneralSettingsPage() {
     // 每项自带 catch 兜底：Promise.all 是 fail-fast，只要一项 reject 就会在其余项
     // 还没回来时提前放行 ready。也不用 rAF，避免 setReady 与赋值分到不同批次。
     void (async () => {
-      const [launch, mute, clip, history, retention, readySound, audioDays, logDays] = await Promise.all([
+      const [launch, mute, clip, history, retention, readySound, audioDays, logDays, trayHidden] = await Promise.all([
         bridge.getAutoLaunch().catch(() => false),
         getSetting('muteSystemAudioWhileRecording', false).catch(() => false),
         getSetting('protectClipboard', true).catch(() => true),
@@ -99,9 +100,11 @@ export default function GeneralSettingsPage() {
         getSetting('readySoundEnabled', true).catch(() => true),
         getSetting('audioRetentionDays', -1).catch(() => -1),
         getSetting('logRetentionDays', 30).catch(() => 30),
+        getSetting('trayIconHidden', false).catch(() => false),
       ])
       if (cancelled) return
       setAutoLaunch(Boolean(launch))
+      setTrayIconHidden(Boolean(trayHidden))
       setMuteSystemAudio(Boolean(mute))
       setProtectClipboard(Boolean(clip))
       setHistoryEnabled(Boolean(history))
@@ -161,6 +164,17 @@ export default function GeneralSettingsPage() {
     void bridge.refreshNativeMenus().catch(() => { })
   }
   const toggleAutoLaunch = async () => { const next = !autoLaunch; setAutoLaunch(next); await bridge.setAutoLaunch(next) }
+  // 托盘图标：Rust 侧落库并立即摘掉 / 重建图标；失败时把开关拨回真实状态
+  const toggleTrayIcon = async () => {
+    const next = !trayIconHidden
+    setTrayIconHidden(next)
+    try {
+      await bridge.setTrayIconHidden(next)
+    } catch {
+      setTrayIconHidden(!next)
+    }
+  }
+  const quitApp = async () => { await bridge.quitApp() }
   const handleMicChange = async (deviceId: string) => { setSelectedMic(deviceId); await setSetting('selectedMic', deviceId); await refreshRecorderSettings() }
   const toggleMuteSystemAudio = async () => { const next = !muteSystemAudio; setMuteSystemAudio(next); await setSetting('muteSystemAudioWhileRecording', next); await refreshRecorderSettings() }
   const toggleProtectClipboard = async () => { const next = !protectClipboard; setProtectClipboard(next); await setSetting('protectClipboard', next); await refreshRecorderSettings() }
@@ -353,7 +367,9 @@ export default function GeneralSettingsPage() {
           </CardContent>
         </Card>
 
-        <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
+        <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch}
+          trayIconHidden={trayIconHidden} onToggleTrayIcon={() => void toggleTrayIcon()} onQuit={() => void quitApp()}
+          ready={ready} animate={animate} />
 
         <Card>
           <CardContent className="p-6">

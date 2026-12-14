@@ -13,10 +13,11 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct TrayMenu {
     open_item: tauri::menu::MenuItem<tauri::Wry>,
     ai_item: tauri::menu::CheckMenuItem<tauri::Wry>,
+    hide_item: tauri::menu::MenuItem<tauri::Wry>,
     quit_item: tauri::menu::MenuItem<tauri::Wry>,
 }
 
-/// 三项：打开、AI 整理、退出。
+/// 四项：打开、AI 整理、隐藏托盘图标、退出。
 ///
 /// 「AI 整理」两套文字都要：原生勾选项关闭时只是**没有对勾**，一眼看不出是关着还是
 /// 这一项本来就没有勾选状态（用户反馈）。所以文字里再写明状态，勾 + 括号两个信号。
@@ -24,6 +25,7 @@ struct TrayLabels {
     open: &'static str,
     ai_on: &'static str,
     ai_off: &'static str,
+    hide: &'static str,
     quit: &'static str,
 }
 
@@ -40,6 +42,54 @@ impl TrayLabels {
 const TRAY_OPEN: &str = "tray-open";
 const TRAY_AI: &str = "tray-ai";
 const TRAY_QUIT: &str = "tray-quit";
+const TRAY_HIDE: &str = "tray-hide";
+/// 托盘图标的 id：移除、查找都靠它。
+const TRAY_ID: &str = "sayit-tray";
+/// 「隐藏托盘图标」的持久化键。和其它设置存在一起，重启、开机自启、覆盖安装后都还记得。
+const TRAY_HIDDEN_KEY: &str = "trayIconHidden";
+
+/// 用户是否选择了隐藏托盘图标。
+pub fn is_tray_hidden(storage: &Storage) -> bool {
+    storage.get(TRAY_HIDDEN_KEY, None).as_bool().unwrap_or(false)
+}
+
+/// 从系统托盘摘掉图标；本来就没有时什么也不做。
+fn remove_tray_icon(app: &AppHandle) {
+    // remove_tray_by_id 内部会 close()：图标立刻从托盘（包括溢出区）消失。
+    if app.remove_tray_by_id(TRAY_ID).is_some() {
+        log::info!("[tray] tray icon removed");
+    }
+}
+
+/// 落库并立即生效：hidden=true 摘掉图标，false 重建图标和菜单。
+fn apply_tray_hidden(app: &AppHandle, hidden: bool) -> Result<(), String> {
+    {
+        let storage = app.state::<Storage>();
+        storage
+            .set(TRAY_HIDDEN_KEY, &json!(hidden))
+            .map_err(|error| error.to_string())?;
+    }
+    if hidden {
+        remove_tray_icon(app);
+    } else if app.tray_by_id(TRAY_ID).is_none() {
+        build_tray(app).map_err(|error| error.to_string())?;
+    }
+    let _ = app.emit("tray-visibility-changed", json!({ "hidden": hidden }));
+    Ok(())
+}
+
+/// 设置页的「托盘图标」开关：落库并立即生效。
+#[tauri::command]
+pub fn set_tray_icon_hidden(app: AppHandle, hidden: bool) -> Result<(), String> {
+    apply_tray_hidden(&app, hidden)
+}
+
+/// 设置页的「退出 SayIt」。托盘图标隐藏后，托盘菜单里的「退出」也跟着没了，这是另一个出口。
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    log::info!("[app] quit requested from settings");
+    app.exit(0);
+}
 
 fn current_ai_enabled(storage: &Storage) -> bool {
     storage.get("aiEnabled", None).as_bool().unwrap_or(true)
@@ -81,9 +131,9 @@ fn tray_labels(storage: &Storage) -> TrayLabels {
         (false, false) => "Quit",
     };
     if zh {
-        TrayLabels { open: "打开 SayIt", ai_on: "AI 整理（已开启）", ai_off: "AI 整理（已关闭）", quit }
+        TrayLabels { open: "打开 SayIt", ai_on: "AI 整理（已开启）", ai_off: "AI 整理（已关闭）", hide: "隐藏托盘图标", quit }
     } else {
-        TrayLabels { open: "Open SayIt", ai_on: "AI cleanup (on)", ai_off: "AI cleanup (off)", quit }
+        TrayLabels { open: "Open SayIt", ai_on: "AI cleanup (on)", ai_off: "AI cleanup (off)", hide: "Hide tray icon", quit }
     }
 }
 
@@ -154,15 +204,18 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     let quit_builder = quit_builder.accelerator("CmdOrCtrl+Q");
     let quit = quit_builder.build(app)?;
+    let hide = MenuItemBuilder::with_id(TRAY_HIDE, labels.hide).build(app)?;
     let menu = MenuBuilder::new(app)
         .item(&open)
         .item(&ai)
         .separator()
+        .item(&hide)
+        .separator()
         .item(&quit)
         .build()?;
-    app.manage(TrayMenu { open_item: open, ai_item: ai, quit_item: quit });
+    app.manage(TrayMenu { open_item: open, ai_item: ai, hide_item: hide, quit_item: quit });
 
-    let builder = TrayIconBuilder::with_id("sayit-tray")
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(tray_icon(app)?)
         .tooltip("SayIt")
         .menu(&menu)
@@ -175,6 +228,12 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     log::warn!("[tray-menu] toggle AI cleanup failed: {error}");
                     // 原生勾选项点一下就会自己翻转，失败时要翻回去
                     sync_ai_item(app, current_ai_enabled(storage.inner()));
+                }
+            }
+            TRAY_HIDE => {
+                // 摘掉图标后主窗口只能靠再次双击 sayit.exe 打开；设置页里有开关可以恢复。
+                if let Err(error) = apply_tray_hidden(app, true) {
+                    log::warn!("[tray-menu] hiding the tray icon failed: {error}");
                 }
             }
             TRAY_QUIT => app.exit(0),
@@ -280,6 +339,7 @@ pub fn refresh_native_menus(app: AppHandle) {
         let labels = tray_labels(storage.inner());
         let _ = menu.open_item.set_text(labels.open);
         let _ = menu.ai_item.set_text(labels.ai(current_ai_enabled(storage.inner())));
+        let _ = menu.hide_item.set_text(labels.hide);
         let _ = menu.quit_item.set_text(labels.quit);
     }
     #[cfg(target_os = "macos")]

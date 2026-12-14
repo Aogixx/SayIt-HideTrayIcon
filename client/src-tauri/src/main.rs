@@ -743,7 +743,13 @@ fn main() {
             spawn_main_window_watchdog(app.handle().clone(), launched_minimized);
 
             // 托盘图标 + 原生菜单（macOS：菜单栏图标）
-            commands::tray::build_tray(app.handle())?;
+            // 用户在托盘菜单里选过「隐藏托盘图标」就不再创建：重启、开机自启后托盘里都没有它，
+            // 主窗口靠再次双击 sayit.exe（单实例）打开，设置页里可以恢复。
+            if commands::tray::is_tray_hidden(app.state::<Storage>().inner()) {
+                log::info!("Tray icon hidden by user setting; not creating the tray icon");
+            } else {
+                commands::tray::build_tray(app.handle())?;
+            }
             // macOS 顶部菜单栏里的应用菜单（中文 / 英文跟随界面语言，带 ⌘, 打开设置）
             #[cfg(target_os = "macos")]
             commands::tray::install_macos_app_menu(app.handle())?;
@@ -856,6 +862,8 @@ fn main() {
             // Tray
             commands::tray::set_tray_ai_enabled,
             commands::tray::refresh_native_menus,
+            commands::tray::set_tray_icon_hidden,
+            commands::tray::quit_app,
             // Audio
             commands::audio::save_audio_file,
             commands::audio::save_pcm_as_wav,
