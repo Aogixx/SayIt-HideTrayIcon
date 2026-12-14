@@ -69,17 +69,20 @@ jobs:
           }
 
       # Vulkan SDK：transcribe.cpp 的 vulkan 后端要用 glslc 编译着色器。
-      # 用 LunarG 官方安装器的静默模式；装完把 VULKAN_SDK 写进后续步骤的环境变量。
+      # 用 LunarG 官方安装器的无人值守模式（与 llama.cpp CI 相同的用法）。
       - name: Install Vulkan SDK
+        env:
+          VULKAN_VERSION: 1.4.363.1
         run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
-          Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe' -OutFile $installer
-          & $installer --accept-licenses --default answers --silent
+          $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          curl.exe -L -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed with code $LASTEXITCODE" }
+          $root = "C:\VulkanSDK\$env:VULKAN_VERSION"
+          & $installer --root $root --accept-licenses --default-answer --confirm-command install
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer exited with code $LASTEXITCODE" }
-          $sdk = Get-ChildItem 'C:\VulkanSDK' -Directory | Sort-Object Name | Select-Object -Last 1
-          if (-not $sdk) { throw 'Vulkan SDK was not installed into C:\VulkanSDK' }
-          "VULKAN_SDK=$($sdk.FullName)" >> $env:GITHUB_ENV
-          "$($sdk.FullName)\bin" >> $env:GITHUB_PATH
+          if (-not (Test-Path $root)) { throw "Vulkan SDK was not installed into $root" }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+          "$root\bin" >> $env:GITHUB_PATH
 
       # 任何一样缺了，后面都会在很深的地方报错；这里先把版本打印出来，方便排查。
       - name: Verify toolchain
